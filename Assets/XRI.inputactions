@@ -1,0 +1,35 @@
+{
+    "version": 1,
+    "name": "XRI",
+    "maps": [
+        {
+            "name": "Partical",
+            "id": "ed5d90e7-8395-492f-9251-034249649ada",
+            "actions": [
+                {
+                    "name": "Play",
+                    "type": "Button",
+                    "id": "7a3878fd-7c28-40b0-9668-3de9500082e6",
+                    "expectedControlType": "",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                }
+            ],
+            "bindings": [
+                {
+                    "name": "",
+                    "id": "4f70d141-7cec-4bad-8248-aad7a741656e",
+                    "path": "<XRController>{RightHand}/{TriggerButton}",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Play",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                }
+            ]
+        }
+    ],
+    "controlSchemes": []
+}
