@@ -45,17 +45,17 @@ public class ParticleController : MonoBehaviour
     }
     private void TestHoverEnter(HoverEnterEventArgs args)
     {
-        Debug.Log("감지안으로 들어옴" );
+
     }
 
     private void TestHoverExit(HoverExitEventArgs args)
     {
-        Debug.Log("감지안으로 나감");
+
     }
 
     private void TestSelectEnter(SelectEnterEventArgs args)
     {
-        Debug.Log("잡고 있음.");
+
         _isTriggered =  true;
     }
 
@@ -63,7 +63,6 @@ public class ParticleController : MonoBehaviour
     {
         _isTriggered = false;
         _particleSystem.Stop();
-        Debug.Log("잡고 있지 않음.");
     }
     
     
