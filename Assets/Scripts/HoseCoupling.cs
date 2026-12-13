@@ -1,0 +1,318 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+
+/// <summary>
+/// 호스 끝 연결구.
+///
+/// [구조]
+/// 1. 손으로 커플링을 잡고 끌고 간다. (XR Grab Interactable, Velocity Tracking → 호스가 따라옴)
+/// 2. 커플링이 연결 지점(Water/Body/Body의 트리거 박스)에 닿으면:
+///    - 손에서 빠지고, 커플링은 더 이상 잡을 수 없게 된다 (Grab 끔)
+///    - 연결 지점의 자식이 되어 Water와 한 몸으로 움직인다 (Kinematic)
+/// 3. 이제 손은 Water만 잡는다. Water를 들고 다니면 호스가 끌려온다.
+///
+/// XRI 소켓(XRSocketInteractor)은 쓰지 않는다. 연결 지점에 소켓이 있으면 시작할 때 꺼 둔다.
+/// </summary>
+[RequireComponent(typeof(Rigidbody))]
+[RequireComponent(typeof(XRGrabInteractable))]
+public class HoseCoupling : MonoBehaviour
+{
+    [Tooltip("연결 지점. 트리거 콜라이더가 있어야 함 (Water/Body/Body)")]
+    [SerializeField] private Transform _connectPoint;
+
+    [Tooltip("소켓에 끼워질 커플링 쪽 끝. 연결되면 이 점이 연결 지점에 맞춰진다")]
+    [SerializeField] private Transform _plugPoint;
+
+    [Tooltip("호스 마디들이 들어 있는 오브젝트 (HosePhysics)")]
+    [SerializeField] private Transform _hoseRoot;
+
+    [Header("당김 한계")]
+    [Tooltip("호스 전체가 원래 길이보다 이만큼(m) 이상 늘어나면 끝까지 당겨진 것으로 본다.\n" +
+             "손을 빨리 움직일 때 사슬이 늦게 따라오며 생기는 짧은 늘어남은 무시하도록 넉넉하게 잡는다.")]
+    [SerializeField] private float _maxStretch = 1.5f;
+    [Tooltip("그 상태가 이 시간(초) 이상 계속되면 들고 있는 손을 놓게 한다")]
+    [SerializeField] private float _releaseDelay = 0.4f;
+
+    [Header("연결 중 안정화")]
+    [Tooltip("연결돼 있는 동안 호스 마디의 Linear Damping (흔들림을 빨리 멈추게)")]
+    [SerializeField] private float _connectedLinearDamping = 1f;
+    [Tooltip("연결돼 있는 동안 호스 마디의 Angular Damping")]
+    [SerializeField] private float _connectedAngularDamping = 6f;
+    [Tooltip("이 값보다 덜 움직이면 마디가 잠든다 (물리 계산을 멈춤). Unity 기본값은 0.005")]
+    [SerializeField] private float _connectedSleepThreshold = 0.05f;
+
+    [Header("이벤트")]
+    public UnityEvent onConnected;
+    public UnityEvent onDisconnected;
+
+    public bool IsConnected { get; private set; }
+
+    private XRGrabInteractable _grab;
+    private Rigidbody _rb;
+    private Transform _originalParent;
+    private XRGrabInteractable _targetGrab;   // 연결된 물체(Water)의 Grab
+    private float _stretchTime;
+    private readonly List<Collider> _hoseColliders = new List<Collider>();
+    private readonly List<Collider> _targetColliders = new List<Collider>();
+    private readonly List<ConfigurableJoint> _hoseJoints = new List<ConfigurableJoint>();
+    private readonly List<IXRSelectInteractor> _releaseBuffer = new List<IXRSelectInteractor>();
+
+    // 연결 중에 바꾼 값을 연결 해제 시 되돌리기 위한 저장소
+    private ConfigurableJoint _ownJoint;
+    private ConfigurableJointMotion _savedAngularX, _savedAngularY, _savedAngularZ;
+    private readonly List<Rigidbody> _hoseBodies = new List<Rigidbody>();
+    private readonly List<Vector3> _savedBodySettings = new List<Vector3>(); // (linear, angular, sleep)
+
+    private void Awake()
+    {
+        _grab = GetComponent<XRGrabInteractable>();
+        _rb = GetComponent<Rigidbody>();
+        _ownJoint = GetComponent<ConfigurableJoint>();
+        _originalParent = transform.parent;
+
+        if (_hoseRoot != null)
+        {
+            _hoseColliders.AddRange(_hoseRoot.GetComponentsInChildren<Collider>(true));
+            _hoseJoints.AddRange(_hoseRoot.GetComponentsInChildren<ConfigurableJoint>(true));
+            foreach (Rigidbody body in _hoseRoot.GetComponentsInChildren<Rigidbody>(true))
+            {
+                if (body != _rb)
+                    _hoseBodies.Add(body);
+            }
+        }
+        foreach (Collider own in GetComponentsInChildren<Collider>(true))
+        {
+            if (!_hoseColliders.Contains(own))
+                _hoseColliders.Add(own);
+        }
+
+        // 커플링과 호스 마디끼리는 충돌 무시 (끝부분에서 서로 밀어내며 떨리는 것 방지)
+        foreach (Collider own in GetComponentsInChildren<Collider>(true))
+        {
+            foreach (Collider other in _hoseColliders)
+            {
+                if (other != own)
+                    Physics.IgnoreCollision(own, other, true);
+            }
+        }
+
+        // 연결 지점의 XRI 소켓은 이 방식과 충돌하므로 끈다
+        if (_connectPoint != null)
+        {
+            XRSocketInteractor socket = _connectPoint.GetComponent<XRSocketInteractor>();
+            if (socket != null && socket.enabled)
+            {
+                socket.enabled = false;
+                Debug.Log($"[HoseCoupling] '{_connectPoint.name}'의 XR Socket Interactor를 껐습니다 (HoseCoupling이 직접 연결함).", this);
+            }
+        }
+    }
+
+    // ───────────────────────── 연결 ─────────────────────────
+
+    private void OnTriggerEnter(Collider other)
+    {
+        if (!IsConnected && _connectPoint != null && other.transform == _connectPoint)
+            Connect();
+    }
+
+    /// <summary>연결 지점에 끼운다.</summary>
+    public void Connect()
+    {
+        if (IsConnected || _connectPoint == null)
+            return;
+
+        // 1. 손에서 빼고 더 이상 못 잡게 한다 (Grab을 끄면 XRI가 선택을 모두 해제함)
+        _grab.enabled = false;
+
+        // 2. 연결 지점에 맞춰 붙이고, 그 자식으로 만들어 Water와 같이 움직이게 한다
+        _rb.linearVelocity = Vector3.zero;
+        _rb.angularVelocity = Vector3.zero;
+        _rb.isKinematic = true;
+        SnapPlugTo(_connectPoint);
+        transform.SetParent(_connectPoint, true);
+
+        // 3. 호스와 Water가 서로 밀어내지 않게 충돌을 끈다
+        Rigidbody targetBody = _connectPoint.GetComponentInParent<Rigidbody>();
+        Transform targetRoot = targetBody != null ? targetBody.transform : _connectPoint.root;
+        _targetGrab = targetRoot.GetComponent<XRGrabInteractable>();
+        _targetColliders.Clear();
+        _targetColliders.AddRange(targetRoot.GetComponentsInChildren<Collider>(true));
+        SetIgnoreWithTarget(true);
+
+        // 4. 흔들림 방지
+        SetConnectedStability(true);
+
+        IsConnected = true;
+        _stretchTime = 0f;
+        onConnected?.Invoke();
+        Debug.Log($"[HoseCoupling] '{targetRoot.name}'에 연결됨", this);
+    }
+
+    /// <summary>연결을 풀고 다시 손으로 잡을 수 있게 한다.</summary>
+    public void Disconnect()
+    {
+        if (!IsConnected)
+            return;
+
+        SetIgnoreWithTarget(false);
+        SetConnectedStability(false);
+        transform.SetParent(_originalParent, true);
+        _rb.isKinematic = false;
+        _grab.enabled = true;
+
+        IsConnected = false;
+        _targetGrab = null;
+        onDisconnected?.Invoke();
+        Debug.Log("[HoseCoupling] 연결 해제됨", this);
+    }
+
+    /// <summary>
+    /// 연결되면 커플링은 Kinematic으로 고정돼 움직이지 않는다.
+    /// - 커플링 관절에 회전 제한이 있으면 마지막 마디가 계속 그 제한에 끌려가며 사슬 전체가 꿈틀거린다.
+    ///   → 커플링 관절의 회전을 자유롭게 (실제 호스 연결구처럼 돌아가는 스위블)
+    /// - 감쇠를 높이고, 거의 멈추면 잠들게 해서 흔들림이 계속 남지 않게 한다.
+    /// </summary>
+    private void SetConnectedStability(bool connected)
+    {
+        if (_ownJoint != null)
+        {
+            if (connected)
+            {
+                _savedAngularX = _ownJoint.angularXMotion;
+                _savedAngularY = _ownJoint.angularYMotion;
+                _savedAngularZ = _ownJoint.angularZMotion;
+                _ownJoint.angularXMotion = ConfigurableJointMotion.Free;
+                _ownJoint.angularYMotion = ConfigurableJointMotion.Free;
+                _ownJoint.angularZMotion = ConfigurableJointMotion.Free;
+            }
+            else
+            {
+                _ownJoint.angularXMotion = _savedAngularX;
+                _ownJoint.angularYMotion = _savedAngularY;
+                _ownJoint.angularZMotion = _savedAngularZ;
+            }
+        }
+
+        if (connected)
+        {
+            _savedBodySettings.Clear();
+            foreach (Rigidbody body in _hoseBodies)
+            {
+                _savedBodySettings.Add(new Vector3(body.linearDamping, body.angularDamping, body.sleepThreshold));
+                body.linearDamping = Mathf.Max(body.linearDamping, _connectedLinearDamping);
+                body.angularDamping = Mathf.Max(body.angularDamping, _connectedAngularDamping);
+                body.sleepThreshold = _connectedSleepThreshold;
+            }
+        }
+        else if (_savedBodySettings.Count == _hoseBodies.Count)
+        {
+            for (int i = 0; i < _hoseBodies.Count; i++)
+            {
+                Rigidbody body = _hoseBodies[i];
+                if (body == null)
+                    continue;
+                body.linearDamping = _savedBodySettings[i].x;
+                body.angularDamping = _savedBodySettings[i].y;
+                body.sleepThreshold = _savedBodySettings[i].z;
+            }
+        }
+    }
+
+    private void SnapPlugTo(Transform target)
+    {
+        if (_plugPoint == null)
+        {
+            transform.SetPositionAndRotation(target.position, target.rotation);
+            return;
+        }
+
+        // PlugPoint의 방향이 target 방향과 같아지도록 회전한 뒤, PlugPoint 위치를 target에 맞춤
+        transform.rotation = target.rotation * Quaternion.Inverse(_plugPoint.localRotation);
+        transform.position += target.position - _plugPoint.position;
+    }
+
+    private void SetIgnoreWithTarget(bool ignore)
+    {
+        foreach (Collider target in _targetColliders)
+        {
+            if (target == null || target.isTrigger)
+                continue;
+            foreach (Collider hose in _hoseColliders)
+            {
+                if (hose != null)
+                    Physics.IgnoreCollision(hose, target, ignore);
+            }
+        }
+    }
+
+    // ───────────────────────── 당김 한계 ─────────────────────────
+
+    /// <summary>
+    /// 호스 길이 이상으로 끌고 가면 관절이 벌어진다.
+    /// 그때 들고 있는 손(커플링 또는 연결된 Water)을 놓게 해서 호스가 끊어지지 않게 한다.
+    /// </summary>
+    private void FixedUpdate()
+    {
+        XRGrabInteractable held = IsConnected ? _targetGrab : _grab;
+        if (held == null || !held.isSelected)
+        {
+            _stretchTime = 0f;
+            return;
+        }
+
+        float stretch = HoseStretch();
+        if (stretch <= _maxStretch)
+        {
+            _stretchTime = 0f;
+            return;
+        }
+
+        _stretchTime += Time.fixedDeltaTime;
+        if (_stretchTime < _releaseDelay)
+            return;
+        _stretchTime = 0f;
+
+        _releaseBuffer.Clear();
+        _releaseBuffer.AddRange(held.interactorsSelecting);
+        foreach (IXRSelectInteractor interactor in _releaseBuffer)
+            held.interactionManager.SelectExit(interactor, held);
+
+        Debug.Log($"[HoseCoupling] 호스가 끝까지 당겨져서 '{held.name}'을(를) 손에서 놓쳤습니다 (늘어남 {stretch:0.00}m)", this);
+    }
+
+    // 시작할 때 각 관절의 간격을 기준값으로 저장 (평소 간격은 0이 아닐 수 있으므로 "늘어난 양"만 잰다)
+    private float[] _restGaps;
+
+    private void Start()
+    {
+        _restGaps = new float[_hoseJoints.Count];
+        for (int i = 0; i < _hoseJoints.Count; i++)
+            _restGaps[i] = JointGap(_hoseJoints[i]);
+    }
+
+    /// <summary>호스 전체가 원래보다 늘어난 길이 (m) = 각 관절이 기준보다 벌어진 양의 합</summary>
+    private float HoseStretch()
+    {
+        if (_restGaps == null)
+            return 0f;
+
+        float sum = 0f;
+        for (int i = 0; i < _hoseJoints.Count; i++)
+            sum += Mathf.Max(0f, JointGap(_hoseJoints[i]) - _restGaps[i]);
+        return sum;
+    }
+
+    private static float JointGap(ConfigurableJoint joint)
+    {
+        if (joint == null || joint.connectedBody == null)
+            return 0f;
+        Vector3 a = joint.transform.TransformPoint(joint.anchor);
+        Vector3 b = joint.connectedBody.transform.TransformPoint(joint.connectedAnchor);
+        return Vector3.Distance(a, b);
+    }
+}
