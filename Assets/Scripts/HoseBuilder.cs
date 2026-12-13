@@ -24,6 +24,10 @@ public class HoseBuilder : MonoBehaviour
     [Tooltip("(선택) 호스 끝에 붙일 노즐. ConfigurableJoint가 있으면 마지막 마디에 연결된다")]
     [SerializeField] private Rigidbody _nozzle;
 
+    [Tooltip("(선택) 호스 시작점 커플링. 지정하면 첫 마디가 Anchor 대신 이것에 연결된다.\n" +
+             "커플링의 로컬 -Y 끝이 첫 마디와 맞닿고, +Y 끝(PlugPoint)이 소방차 쪽을 향한다.")]
+    [SerializeField] private Rigidbody _startCoupling;
+
     [Header("모양")]
     [SerializeField, Range(2, 60)] private int _segmentCount = 20;
 
@@ -110,6 +114,17 @@ public class HoseBuilder : MonoBehaviour
         List<Transform> points = new List<Transform> { _anchor.transform };
         Rigidbody prev = _anchor;
         Vector3 start = _anchor.transform.position;
+
+        if (_startCoupling != null)
+        {
+            // 시작 커플링: +Y(PlugPoint)가 호스 반대쪽(소방차 쪽), -Y 끝이 첫 마디의 앞쪽 끝과 맞닿게 배치
+            Transform sc = _startCoupling.transform;
+            Undo.RecordObject(sc, "Build Hose");
+            sc.rotation = Quaternion.FromToRotation(Vector3.up, -dir);
+            sc.position = start - (sc.TransformPoint(Vector3.down) - sc.position);
+            points[0] = sc;
+            prev = _startCoupling;
+        }
 
         for (int i = 0; i < _segmentCount; i++)
         {

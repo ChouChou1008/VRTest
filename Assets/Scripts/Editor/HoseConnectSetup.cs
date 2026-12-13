@@ -35,7 +35,13 @@ public static class HoseConnectSetup
 
     private static bool Run()
     {
-        HoseCoupling coupling = Object.FindFirstObjectByType<HoseCoupling>(FindObjectsInactive.Include);
+        // 끝 커플링(이름 HoseCoupling)만 대상. 시작 커플링(HoseCouplingStart)은 HoseStartCouplingSetup이 담당
+        HoseCoupling coupling = null;
+        foreach (HoseCoupling c in Object.FindObjectsByType<HoseCoupling>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (c.name == "HoseCoupling")
+                coupling = c;
+        }
         if (coupling == null)
         {
             Debug.LogWarning("[HoseConnectSetup] 씬에서 HoseCoupling을 찾지 못했습니다.");
