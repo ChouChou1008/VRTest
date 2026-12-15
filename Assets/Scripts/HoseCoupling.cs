@@ -47,6 +47,16 @@ public class HoseCoupling : MonoBehaviour
     [Tooltip("그 상태가 이 시간(초) 이상 계속되면 들고 있는 손을 놓게 한다")]
     [SerializeField] private float _releaseDelay = 0.4f;
 
+    [Header("놓쳤을 때 튕김 방지")]
+    [Tooltip("손을 놓을 때 호스가 이만큼(m) 이상 늘어나 있으면 잠시 속도를 제한한다")]
+    [SerializeField] private float _settleStretchThreshold = 0.1f;
+    [Tooltip("속도를 제한하는 시간 (초)")]
+    [SerializeField] private float _settleTime = 0.6f;
+    [Tooltip("그동안 호스 마디와 들고 있던 물체의 최대 이동 속도 (m/s)")]
+    [SerializeField] private float _settleMaxSpeed = 1.5f;
+    [Tooltip("그동안의 최대 회전 속도 (rad/s)")]
+    [SerializeField] private float _settleMaxAngularSpeed = 6f;
+
     [Header("연결 중 안정화")]
     [Tooltip("연결돼 있는 동안 호스 마디의 Linear Damping (흔들림을 빨리 멈추게)")]
     [SerializeField] private float _connectedLinearDamping = 1f;
@@ -471,7 +481,16 @@ public class HoseCoupling : MonoBehaviour
     private void FixedUpdate()
     {
         XRGrabInteractable held = IsConnected ? _targetGrab : _grab;
-        if (held == null || !held.isSelected)
+        bool selected = held != null && held.isSelected;
+
+        if (_wasHeld && !selected && HoseStretch() > _settleStretchThreshold)
+            BeginSettle();
+        _wasHeld = selected;
+
+        if (_settling && (selected || Time.time >= _settleUntil))
+            EndSettle();
+
+        if (!selected)
         {
             _stretchTime = 0f;
             return;
@@ -489,12 +508,88 @@ public class HoseCoupling : MonoBehaviour
             return;
         _stretchTime = 0f;
 
+        DisableThrow(held);
         _releaseBuffer.Clear();
         _releaseBuffer.AddRange(held.interactorsSelecting);
         foreach (IXRSelectInteractor interactor in _releaseBuffer)
             held.interactionManager.SelectExit(interactor, held);
+        _wasHeld = false;
+        BeginSettle();
 
         Debug.Log($"[HoseCoupling] 호스가 끝까지 당겨져서 '{held.name}'을(를) 손에서 놓쳤습니다 (늘어남 {stretch:0.00}m)", this);
+    }
+
+    private bool _wasHeld;
+    private bool _settling;
+    private float _settleUntil;
+    private XRGrabInteractable _throwDisabledGrab;
+    private readonly List<Rigidbody> _settleBodies = new List<Rigidbody>();
+    private readonly List<Vector2> _savedMaxVelocities = new List<Vector2>();
+
+    private void BeginSettle()
+    {
+        _settleUntil = Time.time + _settleTime;
+        if (_settling)
+            return;
+        _settling = true;
+
+        _settleBodies.Clear();
+        _savedMaxVelocities.Clear();
+        _settleBodies.AddRange(_hoseBodies);
+        _settleBodies.Add(_rb);
+        XRGrabInteractable held = IsConnected ? _targetGrab : _grab;
+        Rigidbody heldBody = held != null ? held.GetComponent<Rigidbody>() : null;
+        if (heldBody != null && !_settleBodies.Contains(heldBody))
+            _settleBodies.Add(heldBody);
+
+        foreach (Rigidbody body in _settleBodies)
+        {
+            if (body == null)
+            {
+                _savedMaxVelocities.Add(Vector2.zero);
+                continue;
+            }
+            _savedMaxVelocities.Add(new Vector2(body.maxLinearVelocity, body.maxAngularVelocity));
+            body.maxLinearVelocity = _settleMaxSpeed;
+            body.maxAngularVelocity = _settleMaxAngularSpeed;
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.ClampMagnitude(body.linearVelocity, _settleMaxSpeed);
+                body.angularVelocity = Vector3.ClampMagnitude(body.angularVelocity, _settleMaxAngularSpeed);
+            }
+        }
+    }
+
+    private void EndSettle()
+    {
+        _settling = false;
+        for (int i = 0; i < _settleBodies.Count; i++)
+        {
+            Rigidbody body = _settleBodies[i];
+            if (body == null)
+                continue;
+            body.maxLinearVelocity = _savedMaxVelocities[i].x;
+            body.maxAngularVelocity = _savedMaxVelocities[i].y;
+        }
+        _settleBodies.Clear();
+        _savedMaxVelocities.Clear();
+
+        if (_throwDisabledGrab != null)
+            RestoreThrow();
+    }
+
+    private void DisableThrow(XRGrabInteractable grab)
+    {
+        if (!grab.throwOnDetach)
+            return;
+        grab.throwOnDetach = false;
+        _throwDisabledGrab = grab;
+    }
+
+    private void RestoreThrow()
+    {
+        _throwDisabledGrab.throwOnDetach = true;
+        _throwDisabledGrab = null;
     }
 
     private float[] _restGaps;
