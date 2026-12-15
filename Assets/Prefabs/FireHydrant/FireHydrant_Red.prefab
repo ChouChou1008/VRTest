@@ -162,6 +162,7 @@ GameObject:
   - component: {fileID: 7525714202837954544}
   - component: {fileID: 3394858974760980025}
   - component: {fileID: 6347872672584246092}
+  - component: {fileID: 9100000000000000001}
   m_Layer: 0
   m_Name: Connect (2)
   m_TagString: Untagged
@@ -265,6 +266,7 @@ GameObject:
   - component: {fileID: 253127898599727252}
   - component: {fileID: 842589658806590088}
   - component: {fileID: 98176987585615948}
+  - component: {fileID: 9100000000000000002}
   m_Layer: 0
   m_Name: Connect
   m_TagString: Untagged
@@ -399,6 +401,7 @@ GameObject:
   - component: {fileID: 42834731637309602}
   - component: {fileID: 1760654082758645865}
   - component: {fileID: 1629732312837334278}
+  - component: {fileID: 9100000000000000003}
   m_Layer: 0
   m_Name: Connect (1)
   m_TagString: Untagged
@@ -522,3 +525,45 @@ Transform:
   m_Children: []
   m_Father: {fileID: 7525714202837954544}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &9100000000000000001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1003716551206403981}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9996933a7a0f5c92b7e34bc79109a78f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HoseConnectPoint
+  _attach: {fileID: 0}
+  _owner: {fileID: 0}
+--- !u!114 &9100000000000000002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1167197704074606204}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9996933a7a0f5c92b7e34bc79109a78f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HoseConnectPoint
+  _attach: {fileID: 0}
+  _owner: {fileID: 0}
+--- !u!114 &9100000000000000003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4521820490523777378}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9996933a7a0f5c92b7e34bc79109a78f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HoseConnectPoint
+  _attach: {fileID: 0}
+  _owner: {fileID: 0}

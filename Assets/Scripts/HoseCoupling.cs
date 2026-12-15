@@ -16,6 +16,10 @@ public class HoseCoupling : MonoBehaviour
              "이 오브젝트의 +Z(파란 화살표)가 커플링이 '꽂히는 방향'이 된다 (호스는 반대쪽으로 나옴).")]
     [SerializeField] private Transform _connectAttach;
 
+    [Tooltip("HoseConnectPoint가 붙은 지점(예: 소화전의 Connect)에도 연결할 수 있다.\n" +
+             "물 공급 쪽 끝(Connect Point가 소방차처럼 손으로 잡을 수 없는 물체인 커플링)에서만 동작한다.")]
+    [SerializeField] private bool _connectToHoseConnectPoints = true;
+
     [Tooltip("연결 지점에 꽂히는 커플링 쪽 끝. 연결되면 이 점이 연결 지점에 맞춰진다")]
     [SerializeField] private Transform _plugPoint;
 
@@ -70,7 +74,7 @@ public class HoseCoupling : MonoBehaviour
     public UnityEvent onDisconnected;
 
     public bool IsConnected { get; private set; }
-    public Transform ConnectPoint => _connectPoint;
+    public Transform ConnectPoint => _activePoint != null ? _activePoint : _connectPoint;
     public float CurrentStretch => HoseStretch();
     public float HoseLength { get; private set; }
     public float MaxReach => _maxReach > 0f ? _maxReach : Mathf.Max(0.1f, HoseLength - _reachMargin);
@@ -157,6 +161,8 @@ public class HoseCoupling : MonoBehaviour
 
         if (_connectPoint != null)
         {
+            _isSupplyEnd = _connectPoint.GetComponentInParent<XRGrabInteractable>() == null;
+
             XRSocketInteractor socket = _connectPoint.GetComponent<XRSocketInteractor>();
             if (socket != null && socket.enabled)
             {
@@ -165,6 +171,12 @@ public class HoseCoupling : MonoBehaviour
             }
         }
     }
+
+    private bool _isSupplyEnd;
+    private Transform _activePoint;
+
+    private bool CanUse(HoseConnectPoint point) =>
+        _connectToHoseConnectPoints && _isSupplyEnd && point != null && point.isActiveAndEnabled;
 
     private void Start()
     {
@@ -248,11 +260,17 @@ public class HoseCoupling : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (IsConnected || _connectPoint == null || other.transform != _connectPoint)
+        if (IsConnected || Time.time < _reconnectBlockedUntil)
             return;
-        if (Time.time < _reconnectBlockedUntil)
+
+        if (_connectPoint != null && other.transform == _connectPoint)
+        {
+            Connect();
             return;
-        Connect();
+        }
+
+        if (other.TryGetComponent(out HoseConnectPoint point) && CanUse(point))
+            Connect(point);
     }
 
     private void OnGrabbed(SelectEnterEventArgs args)
@@ -272,8 +290,24 @@ public class HoseCoupling : MonoBehaviour
 
     public void Connect()
     {
-        if (IsConnected || _connectPoint == null)
+        if (_connectPoint == null)
             return;
+        Rigidbody body = _connectPoint.GetComponentInParent<Rigidbody>();
+        ConnectTo(_connectPoint, AttachTarget, body != null ? body.transform : _connectPoint.root);
+    }
+
+    public void Connect(HoseConnectPoint point)
+    {
+        if (!CanUse(point))
+            return;
+        ConnectTo(point.transform, point.Attach, point.Owner);
+    }
+
+    private void ConnectTo(Transform point, Transform attach, Transform targetRoot)
+    {
+        if (IsConnected || point == null)
+            return;
+        _activePoint = point;
 
         if (_grab.isSelected && _grab.interactionManager != null)
         {
@@ -288,7 +322,6 @@ public class HoseCoupling : MonoBehaviour
         _rb.isKinematic = true;
         _savedInterpolation = _rb.interpolation;
         _rb.interpolation = RigidbodyInterpolation.None;
-        Transform attach = AttachTarget;
         SnapPlugTo(attach);
         transform.SetParent(attach, true);
         _connectedLocalPos = transform.localPosition;
@@ -296,8 +329,6 @@ public class HoseCoupling : MonoBehaviour
         _rb.position = transform.position;
         _rb.rotation = transform.rotation;
 
-        Rigidbody targetBody = _connectPoint.GetComponentInParent<Rigidbody>();
-        Transform targetRoot = targetBody != null ? targetBody.transform : _connectPoint.root;
         _targetGrab = targetRoot.GetComponent<XRGrabInteractable>();
         _targetColliders.Clear();
         _targetColliders.AddRange(targetRoot.GetComponentsInChildren<Collider>(true));
@@ -324,6 +355,7 @@ public class HoseCoupling : MonoBehaviour
         _grab.enabled = true;
 
         IsConnected = false;
+        _activePoint = null;
         _reconnectBlockedUntil = Time.time + _reconnectDelay;
         _targetGrab = null;
         onDisconnected?.Invoke();

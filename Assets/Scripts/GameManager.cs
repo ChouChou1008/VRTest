@@ -31,10 +31,15 @@ public class GameManager : MonoBehaviour
         _StartButton.SetActive(false);
         _locomotion.SetActive(true);
         _rightControllerTeleport.SetActive(true);
-        _Image.SetActive(true);
         _count.SetActive(true);
         _Timer.SetActive(true);
+        _Image.SetActive(false);
         _isStart =  true;
+    }
+
+    public void Setting()
+    {
+        _Image.SetActive(true);
     }
 
     public void ExitGame()
