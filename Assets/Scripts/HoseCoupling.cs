@@ -162,12 +162,20 @@ public class HoseCoupling : MonoBehaviour
         _grab.enabled = false;
 
         // 2. 연결 지점에 맞춰 붙이고, 그 자식으로 만들어 연결된 물체와 같이 움직이게 한다
+        //    보간(Interpolate)이 켜져 있으면 부모를 따라가야 할 위치를 매 프레임 이전 물리 위치로 덮어써서
+        //    연결 지점에서 밀리거나 늦게 따라온다 → 연결 중에는 끈다
         _rb.linearVelocity = Vector3.zero;
         _rb.angularVelocity = Vector3.zero;
         _rb.isKinematic = true;
-        Transform attach = _connectAttach != null ? _connectAttach : _connectPoint;
+        _savedInterpolation = _rb.interpolation;
+        _rb.interpolation = RigidbodyInterpolation.None;
+        Transform attach = AttachTarget;
         SnapPlugTo(attach);
         transform.SetParent(attach, true);
+        _connectedLocalPos = transform.localPosition;
+        _connectedLocalRot = transform.localRotation;
+        _rb.position = transform.position;   // 물리 쪽 위치도 즉시 맞춤 (다음 물리 계산까지 기다리지 않게)
+        _rb.rotation = transform.rotation;
 
         // 3. 호스와 연결된 물체가 서로 밀어내지 않게 충돌을 끈다
         Rigidbody targetBody = _connectPoint.GetComponentInParent<Rigidbody>();
@@ -196,6 +204,7 @@ public class HoseCoupling : MonoBehaviour
         SetConnectedStability(false);
         transform.SetParent(_originalParent, true);
         _rb.isKinematic = false;
+        _rb.interpolation = _savedInterpolation;
         _grab.enabled = true;
 
         IsConnected = false;
@@ -260,6 +269,87 @@ public class HoseCoupling : MonoBehaviour
         }
     }
 
+    private Transform AttachTarget => _connectAttach != null ? _connectAttach : _connectPoint;
+
+    private RigidbodyInterpolation _savedInterpolation = RigidbodyInterpolation.Interpolate;
+    private Vector3 _connectedLocalPos;
+    private Quaternion _connectedLocalRot;
+
+    /// <summary>
+    /// 연결 중에는 연결 지점 기준 위치를 매 프레임 고정한다.
+    /// 호스 관절이 Kinematic 커플링을 미세하게 밀어 위치가 어긋나는 일이 없게 한다.
+    /// </summary>
+    private void LateUpdate()
+    {
+        if (!IsConnected)
+            return;
+        if (transform.localPosition != _connectedLocalPos || transform.localRotation != _connectedLocalRot)
+            transform.SetLocalPositionAndRotation(_connectedLocalPos, _connectedLocalRot);
+    }
+
+#if UNITY_EDITOR
+    // ───────────────────────── 위치 맞추기 (에디터) ─────────────────────────
+
+    /// <summary>
+    /// 연결 지점에 Attach가 없으면 만든다. 만든 HoseAttach를 움직이고 돌려서 꽂히는 위치·방향을 맞춘다.
+    /// (+Z 파란 화살표 = 꽂히는 방향, 호스는 반대쪽으로 나옴)
+    /// </summary>
+    [ContextMenu("Create Connect Attach")]
+    private void CreateConnectAttach()
+    {
+        if (_connectPoint == null)
+        {
+            Debug.LogError("[HoseCoupling] Connect Point를 먼저 지정하세요.", this);
+            return;
+        }
+        if (_connectAttach != null)
+        {
+            UnityEditor.Selection.activeTransform = _connectAttach;
+            return;
+        }
+
+        GameObject go = new GameObject("HoseAttach");
+        UnityEditor.Undo.RegisterCreatedObjectUndo(go, "Create Connect Attach");
+        go.transform.SetParent(_connectPoint, false);
+        UnityEditor.Undo.RecordObject(this, "Create Connect Attach");
+        _connectAttach = go.transform;
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.Selection.activeTransform = go.transform;
+        Debug.Log("[HoseCoupling] HoseAttach를 만들었습니다. 위치/회전을 조정한 뒤 'Preview Connected Pose'로 확인하세요.", go);
+    }
+
+    /// <summary>Play 전에 연결됐을 때의 위치로 커플링을 옮겨 본다 (Ctrl+Z로 되돌림).</summary>
+    [ContextMenu("Preview Connected Pose")]
+    private void PreviewConnectedPose()
+    {
+        if (AttachTarget == null)
+        {
+            Debug.LogError("[HoseCoupling] Connect Point를 먼저 지정하세요.", this);
+            return;
+        }
+        UnityEditor.Undo.RecordObject(transform, "Preview Connected Pose");
+        SnapPlugTo(AttachTarget);
+        Debug.Log("[HoseCoupling] 연결 위치로 옮겼습니다. 확인 후 Ctrl+Z로 되돌리세요.", this);
+    }
+
+    private void OnDrawGizmosSelected()
+    {
+        Transform target = AttachTarget;
+        if (target == null)
+            return;
+        Gizmos.color = Color.cyan;
+        Gizmos.DrawWireSphere(target.position, 0.02f);
+        Gizmos.color = Color.blue;
+        Gizmos.DrawLine(target.position, target.position + target.forward * 0.15f);   // 꽂히는 방향
+        if (_plugPoint != null)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawWireSphere(_plugPoint.position, 0.02f);
+            Gizmos.DrawLine(_plugPoint.position, _plugPoint.position + _plugPoint.forward * 0.1f);
+        }
+    }
+#endif
+
     private void SnapPlugTo(Transform target)
     {
         if (_plugPoint == null)
@@ -269,7 +359,9 @@ public class HoseCoupling : MonoBehaviour
         }
 
         // PlugPoint의 방향이 target 방향과 같아지도록 회전한 뒤, PlugPoint 위치를 target에 맞춤
-        transform.rotation = target.rotation * Quaternion.Inverse(_plugPoint.localRotation);
+        //  (PlugPoint가 손자 오브젝트여도 맞도록 커플링 기준 상대 회전을 직접 계산)
+        Quaternion plugRelative = Quaternion.Inverse(transform.rotation) * _plugPoint.rotation;
+        transform.rotation = target.rotation * Quaternion.Inverse(plugRelative);
         transform.position += target.position - _plugPoint.position;
     }
 

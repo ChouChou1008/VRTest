@@ -45,6 +45,23 @@ public class HoseBuilder : MonoBehaviour
     [Tooltip("관절 계산 반복 횟수. 마디가 많을수록 높여야 덜 늘어난다")]
     [SerializeField, Range(6, 30)] private int _solverIterations = 20;
 
+    [Header("떨림 방지 (실행 시 기존 마디에도 적용)")]
+    [Tooltip("관절 내부 마찰. 이웃 마디끼리 서로 다르게 도는 것을 억제해 호스가 혼자 꿈틀거리지 않게 한다.\n" +
+             "높을수록 뻣뻣하고 둔하게 움직인다 (0 = 기존처럼 마찰 없음)")]
+    [SerializeField, Range(0f, 0.5f)] private float _jointFriction = 0.05f;
+    [Tooltip("이동 감쇠 최소값. 위의 Linear Damping이 이보다 작으면 이 값을 쓴다")]
+    [SerializeField, Range(0f, 5f)] private float _minLinearDamping = 1f;
+    [Tooltip("회전 감쇠 최소값. 위의 Angular Damping이 이보다 작으면 이 값을 쓴다")]
+    [SerializeField, Range(0f, 20f)] private float _minAngularDamping = 5f;
+    [Tooltip("이 값보다 덜 움직이면 마디가 잠들어서(정지) 미세한 떨림이 남지 않는다")]
+    [SerializeField, Range(0.005f, 0.2f)] private float _sleepThreshold = 0.03f;
+    [Tooltip("바닥이나 다른 마디에 파묻혔을 때 튕겨 나오는 최대 속도 (작을수록 튀지 않음)")]
+    [SerializeField, Range(0.1f, 10f)] private float _maxDepenetrationVelocity = 1f;
+    [Tooltip("앞뒤로 이 개수 안에 있는 마디끼리는 충돌을 무시한다. 휘어질 때 가까운 마디끼리 밀어내며 떠는 것 방지")]
+    [SerializeField, Range(1, 5)] private int _ignoreNeighborCollision = 2;
+    [Tooltip("바닥과의 마찰. 높으면 바닥에 놓인 호스가 미끄러지지 않고 멈춘다")]
+    [SerializeField, Range(0f, 1f)] private float _groundFriction = 0.8f;
+
     [Header("보이기")]
     [Tooltip("마디 캡슐을 숨긴다. 캡슐은 물리용 뼈대이고, 보이는 호스는 HoseVisual 튜브가 그린다.\n" +
              "캡슐이 보이면 관절이 조금만 벌어져도 틈이 그대로 보인다.")]
@@ -54,17 +71,64 @@ public class HoseBuilder : MonoBehaviour
 
     private const string GeneratedRootName = "Segments (Generated)";
 
-    // solverIterations는 씬에 저장되지 않을 수 있어서 실행 시 다시 적용
+    // solverIterations 등은 씬에 저장되지 않을 수 있어서 실행 시 다시 적용
+    // (이미 만들어진 마디에도 떨림 방지 설정이 들어가도록 Rebuild 없이 여기서 적용)
     private void Awake()
     {
         if (_generatedRoot == null)
             return;
 
-        foreach (Rigidbody rb in _generatedRoot.GetComponentsInChildren<Rigidbody>())
+        Rigidbody[] bodies = _generatedRoot.GetComponentsInChildren<Rigidbody>();
+        foreach (Rigidbody rb in bodies)
+            ConfigureRigidbody(rb);
+
+        foreach (ConfigurableJoint joint in _generatedRoot.GetComponentsInChildren<ConfigurableJoint>())
+            ApplyJointFriction(joint);
+        if (_nozzle != null && _nozzle.TryGetComponent(out ConfigurableJoint nozzleJoint))
+            ApplyJointFriction(nozzleJoint);
+
+        // 바닥 마찰
+        PhysicsMaterial material = new PhysicsMaterial("HoseSegment (Runtime)")
         {
-            rb.solverIterations = _solverIterations;
-            rb.solverVelocityIterations = Mathf.Max(1, _solverIterations / 3);
+            dynamicFriction = _groundFriction,
+            staticFriction = _groundFriction,
+            bounciness = 0f,
+            frictionCombine = PhysicsMaterialCombine.Maximum,
+            bounceCombine = PhysicsMaterialCombine.Minimum,
+        };
+
+        // 가까운 마디끼리 충돌 무시 (마디 순서 = 자식 순서)
+        List<Collider> colliders = new List<Collider>(bodies.Length);
+        foreach (Rigidbody rb in bodies)
+        {
+            Collider col = rb.GetComponent<Collider>();
+            colliders.Add(col);
+            if (col != null)
+                col.sharedMaterial = material;
         }
+        for (int i = 0; i < colliders.Count; i++)
+        {
+            for (int j = i + 1; j <= i + _ignoreNeighborCollision && j < colliders.Count; j++)
+            {
+                if (colliders[i] != null && colliders[j] != null)
+                    Physics.IgnoreCollision(colliders[i], colliders[j], true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 관절 내부 마찰: 목표 회전으로 당기는 스프링은 0이고 회전 속도만 감쇠한다.
+    /// 중력으로 처지는 모양은 그대로 두고, 이웃 마디 사이의 진동만 죽인다.
+    /// </summary>
+    private void ApplyJointFriction(ConfigurableJoint joint)
+    {
+        joint.rotationDriveMode = RotationDriveMode.Slerp;
+        joint.slerpDrive = new JointDrive
+        {
+            positionSpring = 0f,
+            positionDamper = _jointFriction,
+            maximumForce = float.MaxValue,
+        };
     }
 
 #if UNITY_EDITOR
@@ -208,8 +272,10 @@ public class HoseBuilder : MonoBehaviour
     private void ConfigureRigidbody(Rigidbody rb)
     {
         rb.mass = _segmentMass;
-        rb.linearDamping = _linearDamping;
-        rb.angularDamping = _angularDamping;
+        rb.linearDamping = Mathf.Max(_linearDamping, _minLinearDamping);
+        rb.angularDamping = Mathf.Max(_angularDamping, _minAngularDamping);
+        rb.sleepThreshold = _sleepThreshold;
+        rb.maxDepenetrationVelocity = _maxDepenetrationVelocity;
         rb.useGravity = true;
         rb.isKinematic = false;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
@@ -246,5 +312,7 @@ public class HoseBuilder : MonoBehaviour
         joint.projectionMode = JointProjectionMode.PositionAndRotation;
         joint.projectionDistance = 0.02f;
         joint.projectionAngle = 5f;
+
+        ApplyJointFriction(joint);
     }
 }

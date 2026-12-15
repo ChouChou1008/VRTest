@@ -1,8 +1,12 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 public class FireState : MonoBehaviour
 {
+    public event Action<FireState> OnExtinguished;
+    public bool IsExtinguished => _isExtinguished;
+
     [SerializeField] private ParticleSystem _flamesBig;
     [SerializeField] private ParticleSystem _flamesSecondary;
     [SerializeField] private ParticleSystem _burningDark;
@@ -123,6 +127,7 @@ public class FireState : MonoBehaviour
     {
         _isExtinguished = true;
         _collider.enabled = false;
+        OnExtinguished?.Invoke(this);
 
         _flamesBig.Stop();
         _flamesSecondary.Stop();
