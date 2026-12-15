@@ -8,7 +8,7 @@ public class Timer : MonoBehaviour
     [SerializeField] private GameManager _gameManager;
     [SerializeField] private GameObject _overUI;
     private float _time;
-    
+
     private float _inGameTime;
     public float inGameTime=> _inGameTime;
 
@@ -16,8 +16,7 @@ public class Timer : MonoBehaviour
     public bool IsOverGame
     {
         get { return _gameOver; }
-    } 
-    
+    }
 
     private void Start()
     {
@@ -29,7 +28,7 @@ public class Timer : MonoBehaviour
     {
         if(_gameOver) return;
         if(!_gameManager._isStart) return;
-        
+
         if (_time <= 0f)
         {
             _time = 0f;
@@ -40,10 +39,8 @@ public class Timer : MonoBehaviour
         _time -= Time.deltaTime;
         _inGameTime += Time.deltaTime;
         DisPlay(_time);
-
-        
     }
-    
+
     private void DisPlay(float time)
     {
         int minutes = Mathf.FloorToInt(time / 60);

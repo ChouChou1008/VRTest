@@ -12,7 +12,7 @@ public class ButtonColor : MonoBehaviour
     [SerializeField] private Color _ClickColor = Color.blue;
     [SerializeField] private Color _originColor = Color.white;
     [SerializeField] private float _size = 20f;
-    
+
     private void OnEnable()
     {
         BindInputEvents();

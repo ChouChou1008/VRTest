@@ -9,8 +9,6 @@ public class CheckFire
     [SerializeField] private FireState _fireState2;
     [SerializeField] private FireState _fireState3;
 
-
-
     private ParticleSystem _particleSystem;
     private List<ParticleSystem.Particle> _currentParticles = new ();
     private Dictionary<Collider, FireState> _fires = new ();

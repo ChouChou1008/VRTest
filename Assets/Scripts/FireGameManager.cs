@@ -11,7 +11,7 @@ public class FireGameManager : MonoBehaviour
     [SerializeField] private string _countFormat = "Extinguished Count {0} / {1}";
     [SerializeField] private TextMeshProUGUI _clearUI;
     [SerializeField] private Timer _timer;
-    
+
     public UnityEvent onClear;
 
     private int _extinguishedCount;

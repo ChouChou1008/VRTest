@@ -4,11 +4,6 @@ using UnityEngine;
 using UnityEditor;
 #endif
 
-/// <summary>
-/// 템플릿 마디(Segment_01)를 복제해서 HoseAnchor부터 이어지는 물리 사슬을 만든다.
-/// HosePhysics 오브젝트에 붙이고, Inspector에서 컴포넌트 이름 오른쪽의 ⋮ 메뉴 →
-/// "Build Hose"를 누르면 에디터(Play 전)에서 마디가 생성되어 씬에 저장된다.
-/// </summary>
 public class HoseBuilder : MonoBehaviour
 {
     [Header("연결 대상")]
@@ -71,8 +66,6 @@ public class HoseBuilder : MonoBehaviour
 
     private const string GeneratedRootName = "Segments (Generated)";
 
-    // solverIterations 등은 씬에 저장되지 않을 수 있어서 실행 시 다시 적용
-    // (이미 만들어진 마디에도 떨림 방지 설정이 들어가도록 Rebuild 없이 여기서 적용)
     private void Awake()
     {
         if (_generatedRoot == null)
@@ -87,7 +80,6 @@ public class HoseBuilder : MonoBehaviour
         if (_nozzle != null && _nozzle.TryGetComponent(out ConfigurableJoint nozzleJoint))
             ApplyJointFriction(nozzleJoint);
 
-        // 바닥 마찰
         PhysicsMaterial material = new PhysicsMaterial("HoseSegment (Runtime)")
         {
             dynamicFriction = _groundFriction,
@@ -97,7 +89,6 @@ public class HoseBuilder : MonoBehaviour
             bounceCombine = PhysicsMaterialCombine.Minimum,
         };
 
-        // 가까운 마디끼리 충돌 무시 (마디 순서 = 자식 순서)
         List<Collider> colliders = new List<Collider>(bodies.Length);
         foreach (Rigidbody rb in bodies)
         {
@@ -116,10 +107,6 @@ public class HoseBuilder : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 관절 내부 마찰: 목표 회전으로 당기는 스프링은 0이고 회전 속도만 감쇠한다.
-    /// 중력으로 처지는 모양은 그대로 두고, 이웃 마디 사이의 진동만 죽인다.
-    /// </summary>
     private void ApplyJointFriction(ConfigurableJoint joint)
     {
         joint.rotationDriveMode = RotationDriveMode.Slerp;
@@ -138,7 +125,6 @@ public class HoseBuilder : MonoBehaviour
         BuildHose();
     }
 
-    /// <summary>호스를 다시 만든다. 성공하면 true.</summary>
     public bool BuildHose()
     {
         if (_anchor == null || _segmentTemplate == null)
@@ -159,21 +145,19 @@ public class HoseBuilder : MonoBehaviour
 
         ClearGenerated();
 
-        // 생성된 마디를 담을 빈 오브젝트 (다시 빌드할 때 이것만 지우면 됨)
         GameObject root = new GameObject(GeneratedRootName);
         Undo.RegisterCreatedObjectUndo(root, "Build Hose");
         root.transform.SetParent(transform, false);
         Undo.RecordObject(this, "Build Hose");
         _generatedRoot = root.transform;
 
-        // 템플릿 캡슐의 실제 길이(월드)와 앞쪽 끝(로컬) 계산
         float scaleY = _segmentTemplate.transform.lossyScale.y;
         float segmentLength = capsule.height * scaleY;
         Vector3 frontTipLocal = capsule.center + Vector3.down * (capsule.height * 0.5f);
 
         Vector3 dir = transform.TransformDirection(_direction).normalized;
         if (dir == Vector3.zero) dir = transform.forward;
-        Quaternion rotation = Quaternion.FromToRotation(Vector3.up, dir); // 캡슐의 +Y가 진행 방향을 향하게
+        Quaternion rotation = Quaternion.FromToRotation(Vector3.up, dir);
 
         List<Transform> points = new List<Transform> { _anchor.transform };
         Rigidbody prev = _anchor;
@@ -181,7 +165,6 @@ public class HoseBuilder : MonoBehaviour
 
         if (_startCoupling != null)
         {
-            // 시작 커플링: +Y(PlugPoint)가 호스 반대쪽(소방차 쪽), -Y 끝이 첫 마디의 앞쪽 끝과 맞닿게 배치
             Transform sc = _startCoupling.transform;
             Undo.RecordObject(sc, "Build Hose");
             sc.rotation = Quaternion.FromToRotation(Vector3.up, -dir);
@@ -209,7 +192,7 @@ public class HoseBuilder : MonoBehaviour
 
             ConfigurableJoint joint = seg.GetComponent<ConfigurableJoint>();
             ConfigureJoint(joint, frontTipLocal);
-            joint.connectedBody = prev;   // 위치를 먼저 잡은 뒤에 연결
+            joint.connectedBody = prev;
 
             points.Add(seg.transform);
             prev = rb;
@@ -224,7 +207,6 @@ public class HoseBuilder : MonoBehaviour
             ConfigurableJoint nozzleJoint = _nozzle.GetComponent<ConfigurableJoint>();
             if (nozzleJoint != null)
             {
-                // 노즐의 Joint Anchor(뒤쪽 끝)가 마지막 마디의 끝에 맞닿도록 배치
                 _nozzle.transform.position = hoseEnd - _nozzle.transform.TransformVector(nozzleJoint.anchor);
 
                 Undo.RecordObject(nozzleJoint, "Build Hose");
@@ -238,7 +220,6 @@ public class HoseBuilder : MonoBehaviour
             points.Add(_nozzle.transform);
         }
 
-        // 씬에 있는 템플릿은 숨김 (원본은 보관만). 프리팹 에셋이면 건드리지 않음
         if (!EditorUtility.IsPersistent(_segmentTemplate) && _segmentTemplate.transform.parent != root.transform)
         {
             Undo.RecordObject(_segmentTemplate.gameObject, "Build Hose");
@@ -286,19 +267,16 @@ public class HoseBuilder : MonoBehaviour
 
     private void ConfigureJoint(ConfigurableJoint joint, Vector3 frontTipLocal)
     {
-        // 관절 위치 = 내 캡슐의 앞쪽 끝, 앞 마디 쪽 연결점은 자동 계산
         joint.anchor = frontTipLocal;
         joint.axis = Vector3.right;
-        joint.secondaryAxis = Vector3.up;   // 관절 Y축 = 캡슐 길이 방향 → Angular Y가 비틀림
+        joint.secondaryAxis = Vector3.up;
         joint.autoConfigureConnectedAnchor = true;
-        joint.enableCollision = false;      // 바로 붙은 마디끼리는 충돌 무시
+        joint.enableCollision = false;
 
-        // 위치는 고정 (늘어나거나 벌어지지 않게)
         joint.xMotion = ConfigurableJointMotion.Locked;
         joint.yMotion = ConfigurableJointMotion.Locked;
         joint.zMotion = ConfigurableJointMotion.Locked;
 
-        // 회전은 제한적으로만 허용
         joint.angularXMotion = ConfigurableJointMotion.Limited;
         joint.angularYMotion = ConfigurableJointMotion.Limited;
         joint.angularZMotion = ConfigurableJointMotion.Limited;
@@ -308,7 +286,6 @@ public class HoseBuilder : MonoBehaviour
         joint.angularYLimit = new SoftJointLimit { limit = _twistLimit };
         joint.angularZLimit = new SoftJointLimit { limit = _bendLimit };
 
-        // 세게 당겨서 관절이 벌어지면 강제로 다시 붙임 (마디가 눈에 띄게 분리되는 것 방지)
         joint.projectionMode = JointProjectionMode.PositionAndRotation;
         joint.projectionDistance = 0.02f;
         joint.projectionAngle = 5f;

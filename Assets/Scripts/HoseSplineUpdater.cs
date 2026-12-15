@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Splines;
 
-
 public class HoseSplineUpdater : MonoBehaviour
 {
     [SerializeField] private SplineContainer _container;
@@ -23,14 +22,13 @@ public class HoseSplineUpdater : MonoBehaviour
     private Vector3[] _vertices;
     private Vector3[] _normals;
     private Vector2[] _uvs;
-    private Vector3[] _centers;      // 각 고리의 중심 (로컬)
-    private Vector3[] _local;        // 마디 위치 (로컬)
-    private Vector3[] _lastWorld;    // 지난 프레임의 마디 위치 (안 움직이면 갱신 생략)
+    private Vector3[] _centers;
+    private Vector3[] _local;
+    private Vector3[] _lastWorld;
     private bool _runtimeMesh;
 
-    private const float MinMoveSqr = 0.0005f * 0.0005f; // 0.5mm
+    private const float MinMoveSqr = 0.0005f * 0.0005f;
 
-    // 컴포넌트를 처음 붙이거나 Reset할 때 같은 오브젝트의 SplineContainer를 자동으로 연결
     private void Reset()
     {
         _container = GetComponent<SplineContainer>();
@@ -68,8 +66,6 @@ public class HoseSplineUpdater : MonoBehaviour
         UpdateSpline();
     }
 
-    // ───────────────────────── Play 중: 직접 만든 튜브 ─────────────────────────
-
     private bool SetupRuntimeMesh()
     {
         MeshFilter filter = GetComponent<MeshFilter>();
@@ -81,14 +77,14 @@ public class HoseSplineUpdater : MonoBehaviour
         {
             if (_radius <= 0f) _radius = extrude.Radius;
             if (_sides <= 0) _sides = extrude.Sides;
-            extrude.enabled = false;   // 더 이상 Splines로 메시를 만들지 않음
+            extrude.enabled = false;
         }
         if (_radius <= 0f) _radius = 0.075f;
         _sides = Mathf.Max(3, _sides <= 0 ? 8 : _sides);
 
         int pointCount = _points.Count;
         int rings = (pointCount - 1) * _subdivisions + 1;
-        int ringVerts = _sides + 1;   // 이음매에서 UV가 끊기지 않게 첫 정점을 한 번 더
+        int ringVerts = _sides + 1;
 
         _vertices = new Vector3[rings * ringVerts];
         _normals = new Vector3[_vertices.Length];
@@ -123,7 +119,7 @@ public class HoseSplineUpdater : MonoBehaviour
         filter.sharedMesh = _mesh;
 
         for (int i = 0; i < pointCount; i++)
-            _lastWorld[i] = new Vector3(float.NaN, 0f, 0f);   // 첫 프레임은 무조건 갱신
+            _lastWorld[i] = new Vector3(float.NaN, 0f, 0f);
         return true;
     }
 
@@ -133,7 +129,6 @@ public class HoseSplineUpdater : MonoBehaviour
         if (_local == null || _local.Length != count)
             return;
 
-        // 1. 움직인 마디가 없으면 메시를 건드리지 않는다
         bool moved = false;
         for (int i = 0; i < count; i++)
         {
@@ -148,7 +143,6 @@ public class HoseSplineUpdater : MonoBehaviour
         if (!moved)
             return;
 
-        // 2. 마디 사이를 Catmull-Rom 곡선으로 부드럽게 채운 고리 중심
         int ring = 0;
         for (int i = 0; i < count - 1; i++)
         {
@@ -162,7 +156,6 @@ public class HoseSplineUpdater : MonoBehaviour
         _centers[ring] = _local[count - 1];
         int rings = ring + 1;
 
-        // 3. 고리마다 방향을 이어 가며(평행 이동) 정점 배치 → 튜브가 꼬이지 않음
         int ringVerts = _sides + 1;
         Vector3 prevTangent = (_centers[1] - _centers[0]).normalized;
         if (prevTangent == Vector3.zero) prevTangent = Vector3.forward;
@@ -215,8 +208,6 @@ public class HoseSplineUpdater : MonoBehaviour
             Destroy(_mesh);
     }
 
-    // ───────────────────────── 에디터: Spline 점 맞추기 ─────────────────────────
-
     private void UpdateSpline()
     {
         if (_container == null)
@@ -237,12 +228,11 @@ public class HoseSplineUpdater : MonoBehaviour
             BezierKnot knot = new BezierKnot(localPosition);
 
             if (i < spline.Count)
-                spline[i] = knot;                              // 이미 있는 점은 위치만 덮어쓰기
+                spline[i] = knot;
             else
-                spline.Add(knot, TangentMode.AutoSmooth);      // 부족한 점은 추가 (곡선이 부드럽게 이어지도록)
+                spline.Add(knot, TangentMode.AutoSmooth);
         }
 
-        // 따라갈 대상이 줄었으면 남는 점 제거
         while (spline.Count > _points.Count)
             spline.RemoveAt(spline.Count - 1);
     }

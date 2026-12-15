@@ -2,7 +2,6 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 
-
 public class GameManager : MonoBehaviour
 {
     [SerializeField] private GameObject _count;
@@ -12,9 +11,7 @@ public class GameManager : MonoBehaviour
     [SerializeField] private GameObject _rightControllerTeleport;
     [SerializeField] private GameObject _Timer;
 
-    
     [SerializeField] private GameObject _Image;
-
 
     public bool _isStart;
     private void Start()
@@ -34,14 +31,11 @@ public class GameManager : MonoBehaviour
         _StartButton.SetActive(false);
         _locomotion.SetActive(true);
         _rightControllerTeleport.SetActive(true);
-        _rightControllerTeleport.SetActive(true);
         _Image.SetActive(true);
         _count.SetActive(true);
         _Timer.SetActive(true);
         _isStart =  true;
-        
     }
-    
 
     public void ExitGame()
     {
