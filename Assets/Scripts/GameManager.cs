@@ -11,8 +11,10 @@ public class GameManager : MonoBehaviour
     [SerializeField] private GameObject _rightController;
     [SerializeField] private GameObject _rightControllerTeleport;
     [SerializeField] private GameObject _Timer;
+
     
-    [SerializeField] private Image _Image;
+    [SerializeField] private GameObject _Image;
+
 
     public bool _isStart;
     private void Start()
@@ -21,7 +23,7 @@ public class GameManager : MonoBehaviour
         _locomotion.SetActive(false);
         _rightController.SetActive(false);
         _rightControllerTeleport.SetActive(false);
-        _Image.enabled = false;
+        _Image.SetActive(false);
         _count.SetActive(false);
         _Timer.SetActive(false);
     }
@@ -33,7 +35,7 @@ public class GameManager : MonoBehaviour
         _locomotion.SetActive(true);
         _rightControllerTeleport.SetActive(true);
         _rightControllerTeleport.SetActive(true);
-        _Image.enabled = true;
+        _Image.SetActive(true);
         _count.SetActive(true);
         _Timer.SetActive(true);
         _isStart =  true;

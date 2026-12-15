@@ -6,7 +6,11 @@ public class Timer : MonoBehaviour
     [SerializeField] private float _timer = 120f;
     [SerializeField] private TextMeshProUGUI _timerText;
     [SerializeField] private GameManager _gameManager;
+    [SerializeField] private GameObject _overUI;
     private float _time;
+    
+    private float _inGameTime;
+    public float inGameTime=> _inGameTime;
 
     private bool _gameOver;
     public bool IsOverGame
@@ -30,8 +34,11 @@ public class Timer : MonoBehaviour
         {
             _time = 0f;
             _gameOver = true;
+            _overUI.SetActive(true);
+            Time.timeScale = 0f;
         }
         _time -= Time.deltaTime;
+        _inGameTime += Time.deltaTime;
         DisPlay(_time);
 
         

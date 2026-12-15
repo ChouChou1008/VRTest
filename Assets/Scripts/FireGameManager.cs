@@ -9,7 +9,8 @@ public class FireGameManager : MonoBehaviour
     [SerializeField] private TMP_Text _countText;
     [SerializeField] private GameObject _clearPanel;
     [SerializeField] private string _countFormat = "Extinguished Count {0} / {1}";
-    
+    [SerializeField] private TextMeshProUGUI _clearUI;
+    [SerializeField] private Timer _timer;
     
     public UnityEvent onClear;
 
@@ -98,6 +99,9 @@ public class FireGameManager : MonoBehaviour
         if (_clearPanel != null)
         {
             _clearPanel.SetActive(true);
+            int minutes = Mathf.FloorToInt(_timer.inGameTime / 60);
+            int seconds = Mathf.FloorToInt(_timer.inGameTime % 60);
+            _clearUI.text = $" Total Time : {minutes:00}:{seconds:00}";
             Time.timeScale = 0f;
         }
         onClear?.Invoke();

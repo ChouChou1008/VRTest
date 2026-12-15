@@ -2,14 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Splines;
 
-/// <summary>
-/// 호스 마디(Transform) 위치를 따라 튜브 메시를 그린다.
-///
-/// - 에디터(Play 전): 기존처럼 SplineContainer의 점만 맞춰 둔다 (SplineExtrude가 씬 뷰에 미리보기를 그림)
-/// - Play 중: SplineExtrude를 끄고, 마디 위치로 튜브 메시를 직접 갱신한다.
-///   SplineExtrude는 갱신할 때마다 곡선 길이·방향을 처음부터 다시 계산하고 메모리를 할당해서
-///   호스를 잡고 움직이면 프레임이 크게 떨어진다. 직접 만들면 할당 없이 정점만 다시 쓴다.
-/// </summary>
+
 public class HoseSplineUpdater : MonoBehaviour
 {
     [SerializeField] private SplineContainer _container;

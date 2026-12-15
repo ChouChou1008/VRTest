@@ -48,12 +48,12 @@ public class HoseVerifier : MonoBehaviour
         // 1. 시작 커플링 → 소방차 Connect
         yield return Drag(start, 8f);
         Check(start.IsConnected, $"시작 커플링이 소방차 '{start.ConnectPoint.name}'에 연결됨");
-        Check(start.IsConnected && !start.GetComponent<XRGrabInteractable>().enabled, "연결된 시작 커플링은 잡을 수 없음 (Grab 꺼짐)");
+        Check(start.IsConnected && start.GetComponent<XRGrabInteractable>().enabled, "연결된 시작 커플링도 잡아서 뗄 수 있음 (Grab 켜짐)");
 
         // 2. 끝 커플링 → Water Body
         yield return Drag(end, 10f);
         Check(end.IsConnected, $"끝 커플링이 '{end.ConnectPoint.root.name}/{end.ConnectPoint.name}'에 연결됨");
-        Check(end.IsConnected && !end.GetComponent<XRGrabInteractable>().enabled, "연결된 끝 커플링은 잡을 수 없음 (Grab 꺼짐) → 손은 Water만 잡음");
+        Check(end.IsConnected && end.GetComponent<XRGrabInteractable>().enabled, "연결된 끝 커플링도 잡아서 뗄 수 있음 (Grab 켜짐)");
         Check(waterGrab != null && waterGrab.isActiveAndEnabled, "Water의 XR Grab Interactable이 활성 상태 (잡을 수 있음)");
 
         // 3. 양쪽 연결 후 가만히 두면 호스가 멈추는지 ("혼자 움직임" 확인)
